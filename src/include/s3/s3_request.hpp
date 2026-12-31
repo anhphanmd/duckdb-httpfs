@@ -91,7 +91,8 @@ private:
 
 struct S3RequestSnapshot : public HTTPRequestSnapshot {
 public:
-	S3RequestSnapshot(const HTTPFSParams &http_params, const S3AuthParams &auth_params_p, OpenFileInfo file_p,
+	S3RequestSnapshot(const HTTPFSParams &http_params, const HTTPFileOptions &file_options,
+	                  const S3AuthParams &auth_params_p, OpenFileInfo file_p,
 	                  weak_ptr<ClientContext> client_context_p = {}, bool credential_refresh_enabled_p = true,
 	                  bool region_redirected_p = false, idx_t credential_generation_p = 0,
 	                  optional<S3MultipartUploadPolicy> multipart_upload_policy_p = {});
@@ -103,6 +104,8 @@ public:
 	shared_ptr<S3RequestSnapshot> Copy() const;
 	//! A copy of this snapshot with different HTTP parameters, carrying every other field over
 	shared_ptr<S3RequestSnapshot> Copy(const HTTPFSParams &http_params) const;
+	//! A copy with the file options finalized during handle initialization.
+	shared_ptr<S3RequestSnapshot> Copy(const HTTPFSParams &http_params, const HTTPFileOptions &file_options) const;
 
 public:
 	static constexpr HTTPRequestSnapshotType TYPE = HTTPRequestSnapshotType::S3;
@@ -122,6 +125,10 @@ struct S3RequestContext {
 	string display_url;
 	//! Retries admitted for HTTP 429 or 503 responses.
 	idx_t throttled_retries = 0;
+	//! Outer S3 loop's stop reason, separate from the request loop's reason on HTTPResponse.
+	HTTPRetryStopReason retry_stop_reason = HTTPRetryStopReason::NONE;
+	//! Host whose quota was bound to the final request.
+	string proto_host_port;
 
 	const S3AuthParams &GetAuthParams() const {
 		D_ASSERT(captured.snapshot);
@@ -148,6 +155,8 @@ struct S3RequestSpec {
 
 struct S3RequestData {
 	friend struct S3RequestExecutor;
+	//! Range reads run their retries in the operation's budget
+	friend class S3FileSystem;
 
 private:
 	S3RequestData(S3RequestOperation operation_p, S3AuthParams auth_params_p, HTTPRetryBudget &retry_budget_p)
@@ -166,6 +175,8 @@ public:
 private:
 	//! Borrowed from the executor for this operation, including all reconstructed requests.
 	HTTPRetryBudget &retry_budget;
+	//! Captured from the request, not the diagnostic URL.
+	string proto_host_port;
 };
 
 struct S3RequestUtil {
@@ -203,10 +214,10 @@ struct S3RequestExecutor {
 	                                 const RequestCallback &request);
 
 	static bool SetSessionRegion(HTTPRequestSession &session, const string &correct_region, string &previous_region);
-	static bool CredentialRefreshEnabled(optional_ptr<FileOpener> opener);
-	static S3RefreshableHTTPParams ReadRefreshableHTTPParams(HTTPFSUtil &http_util, optional_ptr<FileOpener> opener,
+	static bool CredentialRefreshEnabled(Context &context);
+	static S3RefreshableHTTPParams ReadRefreshableHTTPParams(HTTPFSUtil &http_util, Context &context,
 	                                                         const OpenFileInfo &file);
-	static shared_ptr<HTTPRequestSession> CreateSession(optional_ptr<FileOpener> opener, const OpenFileInfo &file,
+	static shared_ptr<HTTPRequestSession> CreateSession(Context &context, const OpenFileInfo &file,
 	                                                    const S3AuthParams &auth_params);
 	static unique_ptr<HTTPResponse> SendSessionRequest(HTTPRequestSession &session, S3RequestData &request_data,
 	                                                   BaseRequest &request);

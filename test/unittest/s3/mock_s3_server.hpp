@@ -153,6 +153,8 @@ struct MockS3FailureConfig {
 	bool failure_is_request_timeout = true;
 	//! Whether injected 400 bodies are truncated mid-XML (an open <Code> with no closing tag)
 	bool truncated_failure_body = false;
+	//! Disconnect during an injected HTTP 400 body
+	bool truncate_failure_transfer = false;
 };
 
 struct MockS3ListConfig {
@@ -184,6 +186,9 @@ struct MockS3RangeConfig {
 	MockS3RangeBehavior behavior = MockS3RangeBehavior::NORMAL;
 	//! Number of leading range GETs affected by transient range behaviors
 	idx_t behavior_requests = 0;
+	//! Statuses of the leading range GETs, before `behavior` applies: 200 ignores the range, -200 also leaves out the
+	//! Content-Length, 0 drops a 206 mid-body
+	vector<int> script;
 	//! Number of bytes to omit from an injected truncated range response
 	idx_t truncated_bytes = 1;
 	//! Advertise byte-range support on HEAD responses
@@ -198,10 +203,15 @@ struct MockS3RangeConfig {
 };
 
 struct MockS3FullGetConfig {
+	int32_t status = 200;
 	//! Replace these response headers on full GETs
 	vector<pair<string, string>> response_headers;
-	//! Send successful responses with chunked transfer encoding and no Content-Length
+	//! Send responses with chunked transfer encoding and no Content-Length
 	bool chunked = false;
+	//! Fields sent after the chunked response body, including repeated values
+	vector<pair<string, string>> response_trailers;
+	//! Disconnect after the body without the terminating chunk or trailers
+	bool truncate_chunked = false;
 	//! Hold the response body until ReleaseFullGet is called
 	bool block_until_released = false;
 };
@@ -217,6 +227,8 @@ struct MockS3HTTPResponseConfig {
 	//! Zero retains the default 204/200 selection based on whether a body is configured
 	int object_delete_status = 0;
 	string options_body;
+	//! Send the OPTIONS body chunked with these trailers
+	vector<pair<string, string>> options_trailers;
 };
 
 struct MockS3UploadConfig {
